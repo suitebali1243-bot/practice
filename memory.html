@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>짝 맞추기</title>
+<style>
+  :root { --bg:#120c26; --panel:#1d1640; --line:#3a2f70; --text:#f2efff; --muted:#a9a0d6; --gold:#ffd76a; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; color:var(--text); user-select:none;
+    background:radial-gradient(900px 500px at 50% -150px,#4a1f6b 0%,transparent 65%), var(--bg);
+    font-family:system-ui,"Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+  }
+  .back { position:fixed; left:12px; top:12px; z-index:5; padding:8px 14px; border-radius:999px; background:rgba(20,24,60,.78);
+    border:1px solid #ffffff33; color:#fff; text-decoration:none; font:600 14px system-ui,"Malgun Gothic",sans-serif; }
+  .back:hover { background:rgba(60,70,160,.9); }
+  main { max-width:720px; margin:0 auto; padding:64px 16px 40px; }
+  h1 { margin:0; text-align:center; font-size:clamp(28px,6vw,42px); }
+  .modes { display:flex; justify-content:center; gap:8px; margin:18px 0 14px; flex-wrap:wrap; }
+  button { font:inherit; cursor:pointer; }
+  .modes button, .act {
+    padding:8px 16px; border-radius:999px; border:1px solid var(--line); background:var(--panel); color:var(--text); font-weight:600;
+    white-space:nowrap;
+  }
+  .modes button.on { background:#7a4dff; border-color:#a68bff; }
+  .stats { display:flex; justify-content:center; gap:18px; flex-wrap:wrap; color:var(--muted); font-size:15px; margin-bottom:18px; }
+  .stats b { color:var(--text); font-variant-numeric:tabular-nums; }
+  .stats .best b { color:var(--gold); }
+  #board { display:grid; gap:10px; grid-template-columns:repeat(var(--cols),1fr); max-width:calc(var(--cols) * 104px); margin:0 auto; }
+  .card { aspect-ratio:3/4; perspective:700px; border:0; padding:0; background:none; }
+  .inner { position:relative; width:100%; height:100%; transition:transform .35s; transform-style:preserve-3d; }
+  .card.open .inner, .card.done .inner { transform:rotateY(180deg); }
+  .face { position:absolute; inset:0; border-radius:12px; display:flex; align-items:center; justify-content:center;
+    -webkit-backface-visibility:hidden; backface-visibility:hidden; }
+  .cover { background:linear-gradient(135deg,#4a52d9,#9a3fd1); border:2px solid #ffffff26; color:#ffffff55; font-size:26px; font-weight:800;
+    box-shadow:0 4px 10px #0006; }
+  .card:hover .cover { filter:brightness(1.15); }
+  .front { background:#f6f4ff; transform:rotateY(180deg); font-size:clamp(24px,7vw,44px); box-shadow:0 4px 10px #0006; }
+  .card.done .front { background:#d6ffe4; animation:pop .45s; }
+  .card.miss .front { background:#ffd9df; }
+  @keyframes pop { 50% { transform:rotateY(180deg) scale(1.1); } }
+  .bottom { display:flex; justify-content:center; margin-top:20px; }
+  #win { position:fixed; inset:0; background:#0009; display:flex; align-items:center; justify-content:center; padding:16px; }
+  #win[hidden] { display:none; }
+  .modal { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:28px 26px; text-align:center; width:min(360px,100%); }
+  .modal h2 { margin:0 0 6px; font-size:28px; }
+  .stars { font-size:34px; letter-spacing:4px; margin:6px 0 10px; }
+  .modal p { margin:4px 0; color:var(--muted); }
+  .modal .rec { color:var(--gold); font-weight:700; }
+  .modal .btns { display:flex; gap:10px; justify-content:center; margin-top:18px; }
+  .modal .act.primary { background:#7a4dff; border-color:#a68bff; }
+  .modal a.act { text-decoration:none; }
+</style>
+</head>
+<body>
+<a class="back" href="index.html">← 메뉴</a>
+<main>
+  <h1>🃏 짝 맞추기</h1>
+  <div class="modes" id="modes">
+    <button data-m="easy">쉬움 4×3</button>
+    <button data-m="normal">보통 4×4</button>
+    <button data-m="hard">어려움 6×4</button>
+  </div>
+  <div class="stats">
+    <span>시도 <b id="moves">0</b></span>
+    <span>시간 <b id="time">0.0</b>초</span>
+    <span>짝 <b id="pairs">0/0</b></span>
+    <span class="best">최고 <b id="best">-</b></span>
+  </div>
+  <div id="board"></div>
+  <div class="bottom"><button class="act" id="restart">🔀 다시 섞기</button></div>
+</main>
+<div id="win" hidden>
+  <div class="modal">
+    <h2>완성! 🎉</h2>
+    <div class="stars" id="stars"></div>
+    <p>시간 <b id="wTime"></b>초 · 시도 <b id="wMoves"></b>번</p>
+    <p class="rec" id="wRec"></p>
+    <div class="btns">
+      <button class="act primary" id="again">다시 하기</button>
+      <a class="act" href="index.html">메뉴로</a>
+    </div>
+  </div>
+</div>
+<script>
+"use strict";
+const MODES = { easy: { cols: 4, rows: 3 }, normal: { cols: 4, rows: 4 }, hard: { cols: 6, rows: 4 } };
+const SYMS = ['🍎', '🍋', '🍇', '🍉', '🍒', '🥝', '🍑', '🍍', '🥥', '🍓', '🌽', '🥕', '🍄', '🥑', '🍩'];
+const $ = id => document.getElementById(id);
+let mode = 'normal', first = null, lock = false, moves = 0, matched = 0, total = 0, startAt = 0, elapsed = 0, timer = null;
+let best = {};
+try { best = JSON.parse(localStorage.getItem('memory_best') || '{}') || {}; } catch (e) { best = {}; }
+try { mode = localStorage.getItem('memory_mode') || 'normal'; if (!MODES[mode]) mode = 'normal'; } catch (e) {}
+
+let AC = null;
+function au() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } else if (AC.state === 'suspended') AC.resume(); }
+function beep(f1, f2, dur, vol = 0.07, type = 'triangle', delay = 0) {
+  if (!AC) return;
+  const t = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function showBest() { const b = best[mode]; $('best').textContent = b ? b.time.toFixed(1) + '초 / ' + b.moves + '번' : '-'; }
+function updateStats() { $('moves').textContent = moves; $('pairs').textContent = matched + '/' + total; }
+function tick() { elapsed = (performance.now() - startAt) / 1000; $('time').textContent = elapsed.toFixed(1); }
+
+function newGame() {
+  clearInterval(timer); timer = null; first = null; lock = false; moves = 0; matched = 0; elapsed = 0;
+  $('time').textContent = '0.0'; $('win').hidden = true;
+  const { cols, rows } = MODES[mode];
+  total = cols * rows / 2;
+  const deck = shuffle(shuffle(SYMS.slice()).slice(0, total).flatMap(s => [s, s]));
+  const board = $('board'); board.style.setProperty('--cols', cols); board.innerHTML = '';
+  deck.forEach(s => {
+    const b = document.createElement('button');
+    b.className = 'card'; b.dataset.s = s; b.setAttribute('aria-label', '뒤집힌 카드');
+    b.innerHTML = `<div class="inner"><div class="face cover">?</div><div class="face front">${s}</div></div>`;
+    b.addEventListener('click', () => flip(b));
+    board.appendChild(b);
+  });
+  document.querySelectorAll('#modes button').forEach(btn => btn.classList.toggle('on', btn.dataset.m === mode));
+  updateStats(); showBest();
+}
+
+function flip(card) {
+  au();
+  if (lock || card.classList.contains('open') || card.classList.contains('done')) return;
+  if (!timer) { startAt = performance.now(); timer = setInterval(tick, 100); }
+  card.classList.add('open'); card.setAttribute('aria-label', card.dataset.s);
+  beep(500, 700, 0.06);
+  if (!first) { first = card; return; }
+  moves++;
+  const a = first, b = card; first = null;
+  if (a.dataset.s === b.dataset.s) {
+    matched++;
+    setTimeout(() => { a.classList.add('done'); b.classList.add('done'); }, 250);
+    beep(660, 990, 0.12, 0.08, 'triangle', 0.15);
+    if (matched === total) setTimeout(win, 700);
+  } else {
+    lock = true;
+    setTimeout(() => { a.classList.add('miss'); b.classList.add('miss'); }, 300);
+    setTimeout(() => {
+      for (const c of [a, b]) { c.classList.remove('open', 'miss'); c.setAttribute('aria-label', '뒤집힌 카드'); }
+      lock = false;
+    }, 800);
+    beep(300, 200, 0.12, 0.05, 'square', 0.25);
+  }
+  updateStats();
+}
+
+function win() {
+  clearInterval(timer); timer = null; tick();
+  const t = Math.round(elapsed * 10) / 10;
+  const stars = moves <= total * 1.4 ? 3 : moves <= total * 2 ? 2 : 1;
+  $('stars').textContent = '★'.repeat(stars) + '☆'.repeat(3 - stars);
+  $('wTime').textContent = t.toFixed(1); $('wMoves').textContent = moves;
+  const b = best[mode];
+  if (!b || t < b.time) {
+    best[mode] = { time: t, moves };
+    try { localStorage.setItem('memory_best', JSON.stringify(best)); } catch (e) {}
+    $('wRec').textContent = '🏆 최고 기록 갱신!';
+  } else $('wRec').textContent = '최고 기록 ' + b.time.toFixed(1) + '초';
+  showBest();
+  [523, 659, 784, 1046].forEach((f, i) => beep(f, f, 0.18, 0.08, 'triangle', i * 0.12));
+  $('win').hidden = false; $('again').focus();
+}
+
+document.querySelectorAll('#modes button').forEach(btn => btn.addEventListener('click', () => {
+  mode = btn.dataset.m; try { localStorage.setItem('memory_mode', mode); } catch (e) {} newGame();
+}));
+$('restart').addEventListener('click', newGame);
+$('again').addEventListener('click', newGame);
+newGame();
+</script>
+</body>
+</html>
